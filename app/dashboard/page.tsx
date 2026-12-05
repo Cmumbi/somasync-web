@@ -9,7 +9,6 @@ export const instant = false;
 export default async function DashboardPage() {
   const supabase = await createClient();
 
-  // Verify the authenticated user on the server.
   const {
     data: { user },
     error,
@@ -19,24 +18,25 @@ export default async function DashboardPage() {
     redirect("/login");
   }
 
-  // Retrieve the user's profile.
   const { data: profile } = await supabase
     .from("profiles")
-    .select("full_name")
+    .select("full_name, onboarding_completed")
     .eq("id", user.id)
     .maybeSingle();
 
+  if (!profile?.onboarding_completed) {
+    redirect("/onboarding");
+  }
+
   const fullName =
-    profile?.full_name ||
+    profile.full_name ||
     user.user_metadata?.full_name ||
     "Learner";
 
   return (
     <main className="min-h-screen bg-[#F8F7FC]">
-
       <header className="border-b border-gray-200 bg-white">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-5">
-
           <Link href="/" className="text-2xl font-bold text-purple-700">
             SomaSync<span className="text-purple-400">.</span>
           </Link>
@@ -49,12 +49,10 @@ export default async function DashboardPage() {
               Log out
             </button>
           </form>
-
         </div>
       </header>
 
       <div className="mx-auto max-w-7xl px-6 py-12">
-
         <section>
           <p className="text-sm font-medium text-purple-700">
             YOUR STUDY SPACE
@@ -70,7 +68,6 @@ export default async function DashboardPage() {
         </section>
 
         <section className="mt-10 grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-
           <div className="rounded-2xl border border-gray-100 bg-white p-6 shadow-sm">
             <div className="text-2xl">🤝</div>
             <h2 className="mt-4 text-lg font-semibold text-gray-900">
@@ -109,7 +106,6 @@ export default async function DashboardPage() {
               Coming soon
             </span>
           </div>
-
         </section>
 
         <section className="mt-10 rounded-2xl bg-purple-700 p-8 text-white">
@@ -120,7 +116,6 @@ export default async function DashboardPage() {
             SomaSync is your space to connect, study and achieve more.
           </p>
         </section>
-
       </div>
     </main>
   );
