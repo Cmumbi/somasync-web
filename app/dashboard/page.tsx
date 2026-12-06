@@ -6,45 +6,148 @@ import { logoutUser } from "@/app/dashboard/actions";
 
 export const instant = false;
 
+const levelLabels: Record<string, string> = {
+  beginner: "Beginner",
+  intermediate: "Intermediate",
+  advanced: "Advanced",
+};
+
+const styleLabels: Record<string, string> = {
+  focused: "Focused study",
+  discussion: "Discussion",
+  problem_solving: "Problem-solving",
+  mixed: "A mix of approaches",
+};
+
+const collaborationLabels: Record<string, string> = {
+  one_on_one: "One-on-one",
+  small_group: "Small group",
+  either: "Either",
+};
+
+const days = [
+  "Sunday",
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+];
+
 export default async function DashboardPage() {
   const supabase = await createClient();
 
   const {
     data: { user },
-    error,
+    error: authError,
   } = await supabase.auth.getUser();
 
-  if (error || !user) {
+  if (authError || !user) {
     redirect("/login");
   }
 
-  const { data: profile } = await supabase
+  const { data: profile, error: profileError } = await supabase
     .from("profiles")
-    .select("full_name, onboarding_completed")
+    .select(
+      "full_name, onboarding_completed, country, timezone, bio"
+    )
     .eq("id", user.id)
     .maybeSingle();
 
-  if (!profile?.onboarding_completed) {
+  if (profileError || !profile?.onboarding_completed) {
     redirect("/onboarding");
   }
+
+  const [
+    { data: userGoals, error: goalsError },
+    { data: preferences },
+    { data: availability },
+  ] = await Promise.all([
+    supabase
+      .from("user_learning_goals")
+      .select(
+        "id, learning_goal_id, custom_goal_name, custom_goal_type, current_level, target_completion_date, status"
+      )
+      .eq("user_id", user.id)
+      .eq("status", "active"),
+
+    supabase
+      .from("study_preferences")
+      .select(
+        "preferred_language, study_style, collaboration_preference, preferred_session_duration"
+      )
+      .eq("user_id", user.id)
+      .maybeSingle(),
+
+    supabase
+      .from("user_availability")
+      .select("id, day_of_week, start_time, end_time")
+      .eq("user_id", user.id)
+      .order("day_of_week")
+      .order("start_time"),
+  ]);
+
+  const goals = userGoals ?? [];
+
+  const catalogueIds = goals
+    .filter((goal) => goal.learning_goal_id)
+    .map((goal) => goal.learning_goal_id!);
+
+  const { data: catalogueGoals } =
+    catalogueIds.length > 0
+      ? await supabase
+          .from("learning_goals")
+          .select("id, name, goal_type, provider")
+          .in("id", catalogueIds)
+      : { data: [] };
+
+  const catalogueMap = new Map(
+    (catalogueGoals ?? []).map((goal) => [goal.id, goal])
+  );
 
   const fullName =
     profile.full_name ||
     user.user_metadata?.full_name ||
     "Learner";
 
+  const firstName = fullName.split(" ")[0];
+
+  const activeDays = new Set(
+    (availability ?? []).map((slot) => slot.day_of_week)
+  ).size;
+
+  const formatTime = (time: string) =>
+    new Date(`2000-01-01T${time}`).toLocaleTimeString("en", {
+      hour: "numeric",
+      minute: "2-digit",
+    });
+
   return (
-    <main className="min-h-screen bg-[#F8F7FC]">
-      <header className="border-b border-gray-200 bg-white">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-5">
-          <Link href="/" className="text-2xl font-bold text-purple-700">
+    <main className="min-h-screen bg-[#F8F7FC] text-gray-900">
+      {/* Navigation */}
+      <header className="sticky top-0 z-20 border-b border-gray-100 bg-white/95 backdrop-blur">
+        <div className="mx-auto flex max-w-7xl items-center justify-between px-5 py-4 sm:px-8">
+          <Link href="/" className="text-2xl font-extrabold tracking-tight text-purple-700">
             SomaSync<span className="text-purple-400">.</span>
           </Link>
+
+          <nav className="hidden items-center gap-7 text-sm font-medium text-gray-600 md:flex">
+            <a href="#overview" className="text-purple-700">
+              Dashboard
+            </a>
+            <a href="#goals" className="transition hover:text-purple-700">
+              My Goals
+            </a>
+            <a href="#preferences" className="transition hover:text-purple-700">
+              Study Preferences
+            </a>
+          </nav>
 
           <form action={logoutUser}>
             <button
               type="submit"
-              className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 transition hover:bg-gray-50"
+              className="rounded-xl border border-gray-200 px-4 py-2 text-sm font-semibold text-gray-700 transition hover:bg-gray-50"
             >
               Log out
             </button>
@@ -52,70 +155,331 @@ export default async function DashboardPage() {
         </div>
       </header>
 
-      <div className="mx-auto max-w-7xl px-6 py-12">
-        <section>
-          <p className="text-sm font-medium text-purple-700">
-            YOUR STUDY SPACE
-          </p>
+      <div className="mx-auto max-w-7xl px-5 py-8 sm:px-8 sm:py-12">
 
-          <h1 className="mt-3 text-3xl font-bold text-gray-900">
-            Welcome, {fullName}!
-          </h1>
+        {/* Welcome */}
+        <section
+          id="overview"
+          className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-purple-800 via-purple-700 to-indigo-700 p-7 text-white shadow-lg sm:p-10"
+        >
+          <div className="relative z-10 max-w-2xl">
+            <p className="text-sm font-semibold tracking-widest text-purple-200">
+              YOUR STUDY SPACE
+            </p>
 
-          <p className="mt-3 text-gray-600">
-            Your next learning milestone starts here.
-          </p>
+            <h1 className="mt-4 text-3xl font-bold sm:text-4xl">
+              Welcome back, {firstName}!
+            </h1>
+
+            <p className="mt-4 max-w-lg leading-7 text-purple-100">
+              Every learning journey is better with accountability.
+              Your next milestone starts here.
+            </p>
+
+            <div className="mt-7 flex flex-wrap gap-3">
+              <a
+                href="#goals"
+                className="rounded-xl bg-white px-5 py-3 text-sm font-bold text-purple-800 transition hover:bg-purple-50"
+              >
+                View my learning goals
+              </a>
+            </div>
+          </div>
+
+          <div className="pointer-events-none absolute -right-12 -top-20 h-72 w-72 rounded-full border-[35px] border-white/10" />
+          <div className="pointer-events-none absolute -bottom-32 right-36 h-64 w-64 rounded-full border-[25px] border-white/10" />
         </section>
 
-        <section className="mt-10 grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-          <div className="rounded-2xl border border-gray-100 bg-white p-6 shadow-sm">
-            <div className="text-2xl">🤝</div>
-            <h2 className="mt-4 text-lg font-semibold text-gray-900">
-              Study Partners
-            </h2>
-            <p className="mt-2 text-sm leading-6 text-gray-600">
-              Find people pursuing similar learning goals.
+        {/* Overview cards */}
+        <section className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+            <p className="text-sm text-gray-500">Active learning goals</p>
+            <p className="mt-3 text-3xl font-bold text-gray-900">
+              {goalsError ? "—" : goals.length}
             </p>
-            <span className="mt-4 inline-block text-sm font-medium text-purple-400">
-              Coming soon
-            </span>
+            <p className="mt-2 text-xs text-gray-500">
+              Goals you're currently pursuing
+            </p>
           </div>
 
-          <div className="rounded-2xl border border-gray-100 bg-white p-6 shadow-sm">
-            <div className="text-2xl">📅</div>
-            <h2 className="mt-4 text-lg font-semibold text-gray-900">
-              Study Sessions
-            </h2>
-            <p className="mt-2 text-sm leading-6 text-gray-600">
-              Organise your study time and stay consistent.
+          <div className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+            <p className="text-sm text-gray-500">Available days</p>
+            <p className="mt-3 text-3xl font-bold text-gray-900">
+              {activeDays}
             </p>
-            <span className="mt-4 inline-block text-sm font-medium text-purple-400">
-              Coming soon
-            </span>
+            <p className="mt-2 text-xs text-gray-500">
+              Days you've set aside for studying
+            </p>
           </div>
 
-          <div className="rounded-2xl border border-gray-100 bg-white p-6 shadow-sm">
-            <div className="text-2xl">🏆</div>
-            <h2 className="mt-4 text-lg font-semibold text-gray-900">
-              Challenges & Streaks
-            </h2>
-            <p className="mt-2 text-sm leading-6 text-gray-600">
-              Build habits and celebrate your progress.
+          <div className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+            <p className="text-sm text-gray-500">Preferred session</p>
+            <p className="mt-3 text-3xl font-bold text-gray-900">
+              {preferences?.preferred_session_duration ?? "—"}
+              {preferences?.preferred_session_duration ? (
+                <span className="ml-1 text-base font-medium">min</span>
+              ) : null}
             </p>
-            <span className="mt-4 inline-block text-sm font-medium text-purple-400">
-              Coming soon
-            </span>
+            <p className="mt-2 text-xs text-gray-500">
+              Your usual study session length
+            </p>
+          </div>
+
+          <div className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+            <p className="text-sm text-gray-500">Study language</p>
+            <p className="mt-3 truncate text-2xl font-bold text-gray-900">
+              {preferences?.preferred_language ?? "Not set"}
+            </p>
+            <p className="mt-2 text-xs text-gray-500">
+              Your preferred collaboration language
+            </p>
           </div>
         </section>
 
-        <section className="mt-10 rounded-2xl bg-purple-700 p-8 text-white">
-          <h2 className="text-xl font-semibold">
-            Learn together. Stay accountable.
+        {/* Learning goals */}
+        <section id="goals" className="mt-12">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <p className="text-sm font-semibold text-purple-700">
+                YOUR LEARNING JOURNEY
+              </p>
+              <h2 className="mt-2 text-2xl font-bold">
+                My learning goals
+              </h2>
+              <p className="mt-2 text-sm text-gray-500">
+                The goals you're working towards.
+              </p>
+            </div>
+
+            <span className="rounded-full bg-purple-100 px-3 py-1.5 text-xs font-semibold text-purple-800">
+              {goals.length} active
+            </span>
+          </div>
+
+          {goalsError ? (
+            <div className="mt-6 rounded-2xl border border-red-100 bg-white p-6 text-sm text-red-600">
+              We couldn't load your learning goals. Please refresh the page.
+            </div>
+          ) : goals.length === 0 ? (
+            <div className="mt-6 rounded-2xl border border-dashed border-gray-300 bg-white p-8 text-center">
+              <p className="font-semibold text-gray-800">
+                No active learning goals
+              </p>
+              <p className="mt-2 text-sm text-gray-500">
+                Your learning goals will appear here once you add them.
+              </p>
+            </div>
+          ) : (
+            <div className="mt-6 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+              {goals.map((goal) => {
+                const catalogue = goal.learning_goal_id
+                  ? catalogueMap.get(goal.learning_goal_id)
+                  : null;
+
+                const name =
+                  goal.custom_goal_name ??
+                  catalogue?.name ??
+                  "Learning goal";
+
+                const type =
+                  goal.custom_goal_type ??
+                  catalogue?.goal_type ??
+                  "other";
+
+                return (
+                  <article
+                    key={goal.id}
+                    className="rounded-2xl border border-gray-100 bg-white p-6 shadow-sm transition hover:-translate-y-1 hover:shadow-md"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <span className="rounded-lg bg-purple-50 px-3 py-1.5 text-xs font-semibold capitalize text-purple-700">
+                        {type.replace("_", " ")}
+                      </span>
+                      <span className="text-xs text-gray-400">
+                        Active
+                      </span>
+                    </div>
+
+                    <h3 className="mt-5 text-lg font-bold text-gray-900">
+                      {name}
+                    </h3>
+
+                    {catalogue?.provider && (
+                      <p className="mt-1 text-sm text-gray-500">
+                        {catalogue.provider}
+                      </p>
+                    )}
+
+                    <div className="mt-5 border-t border-gray-100 pt-4">
+                      <p className="text-xs text-gray-500">
+                        Current level
+                      </p>
+                      <p className="mt-1 text-sm font-semibold text-gray-800">
+                        {levelLabels[goal.current_level ?? ""] ?? "Not specified"}
+                      </p>
+
+                      {goal.target_completion_date && (
+                        <div className="mt-4">
+                          <p className="text-xs text-gray-500">
+                            Target completion
+                          </p>
+                          <p className="mt-1 text-sm font-semibold text-gray-800">
+                            {new Date(
+                              `${goal.target_completion_date}T00:00:00`
+                            ).toLocaleDateString("en", {
+                              day: "numeric",
+                              month: "short",
+                              year: "numeric",
+                            })}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        {/* Study preferences */}
+        <section id="preferences" className="mt-12">
+          <div>
+            <p className="text-sm font-semibold text-purple-700">
+              YOUR STUDY STYLE
+            </p>
+            <h2 className="mt-2 text-2xl font-bold">
+              How you like to study
+            </h2>
+          </div>
+
+          <div className="mt-6 grid gap-5 md:grid-cols-2">
+            <div className="rounded-2xl border border-gray-100 bg-white p-6 shadow-sm">
+              <h3 className="font-semibold text-gray-900">
+                Study approach
+              </h3>
+              <p className="mt-3 text-lg font-bold text-purple-700">
+                {styleLabels[preferences?.study_style ?? ""] ?? "Not set"}
+              </p>
+              <p className="mt-2 text-sm text-gray-500">
+                Your preferred way of learning with others.
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-gray-100 bg-white p-6 shadow-sm">
+              <h3 className="font-semibold text-gray-900">
+                Collaboration preference
+              </h3>
+              <p className="mt-3 text-lg font-bold text-purple-700">
+                {collaborationLabels[
+                  preferences?.collaboration_preference ?? ""
+                ] ?? "Not set"}
+              </p>
+              <p className="mt-2 text-sm text-gray-500">
+                The type of study partnership you prefer.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        {/* Availability */}
+        <section className="mt-12">
+          <div>
+            <p className="text-sm font-semibold text-purple-700">
+              YOUR SCHEDULE
+            </p>
+            <h2 className="mt-2 text-2xl font-bold">
+              Study availability
+            </h2>
+          </div>
+
+          <div className="mt-6 rounded-2xl border border-gray-100 bg-white p-6 shadow-sm">
+            {availability && availability.length > 0 ? (
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {availability.map((slot) => (
+                  <div
+                    key={slot.id}
+                    className="rounded-xl bg-gray-50 p-4"
+                  >
+                    <p className="font-semibold text-gray-900">
+                      {days[slot.day_of_week]}
+                    </p>
+                    <p className="mt-2 text-sm text-gray-600">
+                      {formatTime(slot.start_time)} – {formatTime(slot.end_time)}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-sm text-gray-500">
+                No availability has been added yet.
+              </p>
+            )}
+
+            <p className="mt-5 text-xs text-gray-400">
+              Time zone: {profile.timezone || "Not specified"}
+            </p>
+          </div>
+        </section>
+
+        {/* Product features */}
+        <section className="mt-12">
+          <p className="text-sm font-semibold text-purple-700">
+            YOUR NEXT STEPS
+          </p>
+          <h2 className="mt-2 text-2xl font-bold">
+            Make progress together
           </h2>
-          <p className="mt-2 text-purple-100">
-            SomaSync is your space to connect, study and achieve more.
-          </p>
+
+          <div className="mt-6 grid gap-5 md:grid-cols-3">
+            {[
+              {
+                icon: "🤝",
+                title: "Study Partners",
+                description:
+                  "Discover people with similar learning goals and compatible schedules.",
+              },
+              {
+                icon: "📅",
+                title: "Study Sessions",
+                description:
+                  "Organise study time and build a consistent learning routine.",
+              },
+              {
+                icon: "🏆",
+                title: "Challenges & Streaks",
+                description:
+                  "Stay accountable, take on challenges and celebrate progress.",
+              },
+            ].map((feature) => (
+              <article
+                key={feature.title}
+                className="rounded-2xl border border-gray-100 bg-white p-6 shadow-sm"
+              >
+                <span className="text-3xl">{feature.icon}</span>
+                <h3 className="mt-4 text-lg font-bold text-gray-900">
+                  {feature.title}
+                </h3>
+                <p className="mt-2 text-sm leading-6 text-gray-600">
+                  {feature.description}
+                </p>
+                <span className="mt-5 inline-block rounded-full bg-gray-100 px-3 py-1.5 text-xs font-semibold text-gray-500">
+                  Coming soon
+                </span>
+              </article>
+            ))}
+          </div>
         </section>
+
+        {/* Footer */}
+        <footer className="mt-16 border-t border-gray-200 py-8 text-center">
+          <p className="font-semibold text-purple-700">
+            SomaSync.
+          </p>
+          <p className="mt-2 text-sm text-gray-500">
+            Learn together. Stay accountable.
+          </p>
+        </footer>
       </div>
     </main>
   );
