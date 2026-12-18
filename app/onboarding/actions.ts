@@ -8,12 +8,39 @@ export type OnboardingState = {
   error?: string;
 };
 
+const legacyTimezones: Record<string, string> = {
+  Nairobi: "Africa/Nairobi",
+  Kampala: "Africa/Kampala",
+  "Dar es Salaam": "Africa/Dar_es_Salaam",
+  Kigali: "Africa/Kigali",
+};
+
+function normalizeTimezone(value: string): string {
+  return legacyTimezones[value] || value;
+}
+
+function isValidTimezone(value: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en", {
+      timeZone: value,
+    });
+
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function saveAboutYou(
   _previousState: OnboardingState,
   formData: FormData
 ): Promise<OnboardingState> {
   const country = String(formData.get("country") ?? "").trim();
-  const timezone = String(formData.get("timezone") ?? "").trim();
+
+  const submittedTimezone = String(
+    formData.get("timezone") ?? ""
+  ).trim();
+
   const bio = String(formData.get("bio") ?? "").trim();
 
   if (!country || country.length > 100) {
@@ -22,9 +49,17 @@ export async function saveAboutYou(
     };
   }
 
-  if (!timezone || timezone.length > 100) {
+  if (!submittedTimezone || submittedTimezone.length > 100) {
     return {
-      error: "Please enter a valid time zone.",
+      error: "Please select a valid time zone.",
+    };
+  }
+
+  const timezone = normalizeTimezone(submittedTimezone);
+
+  if (!isValidTimezone(timezone)) {
+    return {
+      error: "Please select a valid time zone from the list.",
     };
   }
 

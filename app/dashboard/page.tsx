@@ -35,6 +35,18 @@ const days = [
   "Saturday",
 ];
 
+type StudyPartnerCandidate = {
+  candidate_id: string;
+  full_name: string;
+  country: string | null;
+  bio: string | null;
+  avatar_url: string | null;
+  compatibility_score: number;
+  goal_match_type: "exact_goal" | "same_topic" | "same_category" | null;
+  availability_overlap_minutes: number;
+  match_reasons: string[];
+};
+
 export default async function DashboardPage() {
   const supabase = await createClient();
 
@@ -106,6 +118,14 @@ export default async function DashboardPage() {
     (catalogueGoals ?? []).map((goal) => [goal.id, goal])
   );
 
+  const {
+    data: candidateData,
+    error: candidatesError,
+  } = await supabase.rpc("get_study_partner_candidates");
+
+  const studyPartnerCandidates =
+    (candidateData ?? []) as StudyPartnerCandidate[];
+
   const fullName =
     profile.full_name ||
     user.user_metadata?.full_name ||
@@ -122,6 +142,27 @@ export default async function DashboardPage() {
       hour: "numeric",
       minute: "2-digit",
     });
+
+    const matchTypeLabels: Record<string, string> = {
+    exact_goal: "Exact learning goal",
+    same_topic: "Same learning topic",
+    same_category: "Same learning category",
+  };
+
+  const formatOverlap = (minutes: number) => {
+    if (minutes >= 60 && minutes % 60 === 0) {
+      const hours = minutes / 60;
+      return `${hours} ${hours === 1 ? "hour" : "hours"} shared`;
+    }
+
+    if (minutes >= 60) {
+      const hours = Math.floor(minutes / 60);
+      const remainingMinutes = minutes % 60;
+      return `${hours}h ${remainingMinutes}m shared`;
+    }
+
+    return `${minutes} minutes shared`;
+  };
 
   return (
     <main className="min-h-screen bg-[#F8F7FC] text-gray-900">
@@ -420,6 +461,136 @@ export default async function DashboardPage() {
               Time zone: {profile.timezone || "Not specified"}
             </p>
           </div>
+        </section>
+
+                {/* Study partner recommendations */}
+        <section id="study-partners" className="mt-12">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <p className="text-sm font-semibold text-purple-700">
+                FIND YOUR STUDY COMMUNITY
+              </p>
+              <h2 className="mt-2 text-2xl font-bold">
+                Recommended study partners
+              </h2>
+              <p className="mt-2 text-sm text-gray-500">
+                Learners matched with you based on your goals, preferences
+                and availability.
+              </p>
+            </div>
+
+            <span className="rounded-full bg-purple-100 px-3 py-1.5 text-xs font-semibold text-purple-800">
+              {studyPartnerCandidates.length} matches
+            </span>
+          </div>
+
+          {candidatesError ? (
+            <div className="mt-6 rounded-2xl border border-red-100 bg-white p-6 text-sm text-red-600">
+              We couldn't load study partner recommendations. Please refresh
+              the page.
+            </div>
+          ) : studyPartnerCandidates.length === 0 ? (
+            <div className="mt-6 rounded-2xl border border-dashed border-gray-300 bg-white p-8 text-center">
+              <p className="font-semibold text-gray-800">
+                No study partners found yet
+              </p>
+              <p className="mt-2 text-sm text-gray-500">
+                As more learners complete their profiles and enable discovery,
+                potential study partners will appear here.
+              </p>
+            </div>
+          ) : (
+            <div className="mt-6 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+              {studyPartnerCandidates.map((candidate) => (
+                <article
+                  key={candidate.candidate_id}
+                  className="rounded-2xl border border-gray-100 bg-white p-6 shadow-sm"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-purple-100 text-lg font-bold text-purple-700">
+                        {candidate.full_name
+                          .split(" ")
+                          .map((part) => part[0])
+                          .slice(0, 2)
+                          .join("")
+                          .toUpperCase()}
+                      </div>
+
+                      <div className="min-w-0">
+                        <h3 className="truncate font-bold text-gray-900">
+                          {candidate.full_name}
+                        </h3>
+                        <p className="text-sm text-gray-500">
+                          {candidate.country || "Country not specified"}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="shrink-0 rounded-xl bg-purple-50 px-3 py-2 text-center">
+                      <p className="text-lg font-bold text-purple-700">
+                        {candidate.compatibility_score}%
+                      </p>
+                      <p className="text-[10px] font-semibold text-purple-600">
+                        MATCH
+                      </p>
+                    </div>
+                  </div>
+
+                  {candidate.bio && (
+                    <p className="mt-5 text-sm leading-6 text-gray-600">
+                      {candidate.bio}
+                    </p>
+                  )}
+
+                  <div className="mt-5">
+                    <span className="inline-block rounded-full bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700">
+                      {candidate.goal_match_type
+                        ? matchTypeLabels[candidate.goal_match_type]
+                        : "Learning compatibility"}
+                    </span>
+                  </div>
+
+                  <div className="mt-5 border-t border-gray-100 pt-4">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                      Why this is a match
+                    </p>
+
+                    <ul className="mt-3 space-y-2">
+                      {candidate.match_reasons.map((reason, index) => (
+                        <li
+                          key={`${candidate.candidate_id}-${index}`}
+                          className="flex items-start gap-2 text-sm text-gray-700"
+                        >
+                          <span className="mt-0.5 text-green-600">✓</span>
+                          <span>{reason}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  {candidate.availability_overlap_minutes > 0 && (
+                    <div className="mt-5 rounded-xl bg-gray-50 px-4 py-3">
+                      <p className="text-xs text-gray-500">
+                        Shared availability
+                      </p>
+                      <p className="mt-1 text-sm font-semibold text-gray-800">
+                        {formatOverlap(
+                          candidate.availability_overlap_minutes
+                        )}
+                      </p>
+                    </div>
+                  )}
+
+                  <div className="mt-5 border-t border-gray-100 pt-4">
+                    <p className="text-xs text-gray-400">
+                      Connection requests and messaging are coming next.
+                    </p>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
         </section>
 
         {/* Product features */}
